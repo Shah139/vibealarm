@@ -6,6 +6,7 @@ import 'package:vibealarm/services/audio_player_service.dart';
 import 'package:vibealarm/services/alarm_service.dart';
 import 'package:vibealarm/services/alarm_scheduler_service.dart';
 import 'package:vibealarm/services/native_alarm_service.dart';
+import 'package:vibealarm/services/audio_library_service.dart';
 import 'package:vibealarm/screens/alarm_ringing_screen.dart';
 import 'package:vibealarm/models/alarm.dart';
 import 'package:flutter/services.dart';
@@ -81,6 +82,16 @@ void main() async {
     } catch (listError) {
       print('Could not list directory contents: $listError');
     }
+  }
+  
+  // Initialize audio library service
+  try {
+    print('Initializing audio library service...');
+    final audioLibraryService = AudioLibraryService();
+    await audioLibraryService.initializeLibrary();
+    print('Audio library service initialized successfully');
+  } catch (e) {
+    print('Warning: Could not initialize audio library service: $e');
   }
   
   // Initialize alarm scheduler service

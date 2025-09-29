@@ -19,7 +19,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'vibealarm.db');
     return await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -94,7 +94,8 @@ class DatabaseHelper {
         languageCode TEXT,
         duration INTEGER,
         fileSize TEXT,
-        isGenerated INTEGER NOT NULL DEFAULT 1
+        isGenerated INTEGER NOT NULL DEFAULT 1,
+        isCustomUpload INTEGER NOT NULL DEFAULT 0
       )
     ''');
     print('Created audio table');
@@ -176,11 +177,22 @@ class DatabaseHelper {
       print('Upgrading to version 5: Adding alarm scheduling fields...');
       // Add new fields for alarm scheduling
       try {
-        await db.execute('ALTER TABLE alarms ADD COLUMN nextTriggerTime TEXT');
+        await db.execute('ALTER TABLE audio ADD COLUMN nextTriggerTime TEXT');
         await db.execute('ALTER TABLE alarms ADD COLUMN isScheduled INTEGER NOT NULL DEFAULT 0');
         print('Version 5 upgrade completed successfully');
       } catch (e) {
         print('Database upgrade error adding scheduling fields: $e');
+      }
+    }
+    
+    if (oldVersion < 6) {
+      print('Upgrading to version 6: Adding custom upload field...');
+      // Add isCustomUpload column to audio table
+      try {
+        await db.execute('ALTER TABLE audio ADD COLUMN isCustomUpload INTEGER NOT NULL DEFAULT 0');
+        print('Version 6 upgrade completed successfully');
+      } catch (e) {
+        print('Database upgrade error adding isCustomUpload field: $e');
       }
     }
   }
@@ -458,6 +470,39 @@ class DatabaseHelper {
       whereArgs: [category],
       orderBy: 'name ASC',
     );
+  }
+
+  /// Initialize audio library with default pre-installed audio files
+  Future<void> initializeAudioLibrary() async {
+    try {
+      final db = await database;
+      
+      // Check if audio library is already populated
+      final existingCount = await db.rawQuery('SELECT COUNT(*) as count FROM audio_library');
+      final count = Sqflite.firstIntValue(existingCount) ?? 0;
+      
+      if (count > 0) {
+        print('Audio library already initialized with $count items');
+        return;
+      }
+      
+      print('Initializing audio library with default audio files...');
+      
+      // Add only the existing fire_alarm.mp3
+      await db.insert('audio_library', {
+        'id': 'fire_alarm_default',
+        'name': 'Fire Alarm',
+        'filePath': 'assets/tunes/fire_alarm.mp3',
+        'category': 'Emergency',
+        'duration': 30,
+        'isCustom': 0,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+      
+      print('Audio library initialized successfully with fire_alarm.mp3');
+    } catch (e) {
+      print('Error initializing audio library: $e');
+    }
   }
 
   // Utility Methods

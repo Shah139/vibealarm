@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'audio_library_screen.dart';
 import 'create_alarm_screen.dart';
-import 'burst_alarm_screen.dart';
 import 'edit_alarm_screen.dart';
 import 'database_viewer_screen.dart';
+import 'custom_audio_upload_screen.dart';
 import '../models/alarm.dart';
 import '../services/alarm_service.dart';
 import '../services/alarm_scheduler_service.dart';
@@ -226,6 +226,18 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             },
             tooltip: 'Audio Library',
+          ),
+          IconButton(
+            icon: const Icon(Icons.upload_file),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const CustomAudioUploadScreen(),
+                ),
+              );
+            },
+            tooltip: 'Upload Custom Audio',
           ),
           IconButton(
             icon: const Icon(Icons.storage),
@@ -552,7 +564,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(width: 16),
-                Expanded(
+             /*   Expanded(
                   child: _buildActionButton(
                     icon: Icons.warning,
                     title: 'Burst',
@@ -567,7 +579,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       _loadAlarms(); // Refresh alarms when returning
                     },
                   ),
-                ),
+                ), */
               ],
             ),
           ],

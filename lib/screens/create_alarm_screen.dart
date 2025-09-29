@@ -5,6 +5,9 @@ import '../models/voice_config.dart';
 import '../services/alarm_service.dart';
 import '../services/tts_service.dart';
 import '../services/audio_player_service.dart';
+import '../services/database_helper.dart';
+import '../services/audio_library_service.dart';
+import 'dart:math';
 
 class CreateAlarmScreen extends StatefulWidget {
   const CreateAlarmScreen({super.key});
@@ -20,6 +23,9 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
   String _selectedFrequency = 'Once';
   String _selectedLanguage = 'en-US';
   
+  // Audio mode selection
+  bool _useExistingAudio = false; // Toggle between generate new vs select existing
+  
   // Available options
   final List<String> _moodOptions = VoiceConfig.getAvailableMoods();
   final List<String> _languageOptions = ['en-US', 'bn-IN'];
@@ -27,11 +33,43 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
   bool _isGeneratingAudio = false;
   bool _audioGenerated = false;
   AudioFile? _generatedAudio;
+  AudioFile? _selectedExistingAudio;
   String? _errorMessage;
 
   // Services
   final TTSService _ttsService = TTSService();
   final AudioPlayerService _audioPlayer = AudioPlayerService();
+  final DatabaseHelper _dbHelper = DatabaseHelper();
+  final AudioLibraryService _audioLibraryService = AudioLibraryService();
+
+  // Random alarm names for existing audio
+  final List<String> _randomAlarmNames = [
+    'Morning Wake Up',
+    'Daily Alarm',
+    'Work Alarm',
+    'Study Time',
+    'Exercise Reminder',
+    'Meeting Alert',
+    'Break Time',
+    'Lunch Break',
+    'Evening Alarm',
+    'Bedtime Reminder',
+    'Weekend Alarm',
+    'Holiday Wake Up',
+    'Travel Alarm',
+    'Special Day',
+    'Important Meeting',
+    'Daily Routine',
+    'Health Check',
+    'Meditation Time',
+    'Reading Hour',
+    'Creative Time',
+  ];
+
+  String _getRandomAlarmName() {
+    final random = Random();
+    return _randomAlarmNames[random.nextInt(_randomAlarmNames.length)];
+  }
 
   @override
   void dispose() {
@@ -64,12 +102,35 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
             _buildTimePicker(),
             const SizedBox(height: 32),
 
-            // Mood Selection Section
-            _buildSectionHeader('Choose Mood & Language', Icons.mood),
+            // Audio Selection Section - MOVED TO TOP
+            _buildSectionHeader('Audio Selection', Icons.music_note),
             const SizedBox(height: 16),
-            _buildMoodDropdown(),
+            
+            // Audio mode toggle
+            _buildAudioModeToggle(),
             const SizedBox(height: 16),
-            _buildLanguageDropdown(),
+            
+            // Audio content based on mode
+            if (_useExistingAudio) ...[
+              _buildExistingAudioSelection(),
+            ] else ...[
+              // Mood Selection Section - ONLY SHOW WHEN GENERATING NEW AUDIO
+              _buildSectionHeader('Choose Mood & Language', Icons.mood),
+              const SizedBox(height: 16),
+              _buildMoodDropdown(),
+              const SizedBox(height: 16),
+              _buildLanguageDropdown(),
+              const SizedBox(height: 32),
+
+              // Custom Message Section - ONLY SHOW WHEN GENERATING NEW AUDIO
+              _buildSectionHeader('Custom Message', Icons.message),
+              const SizedBox(height: 16),
+              _buildMessageInput(),
+              const SizedBox(height: 32),
+
+              // Audio Generation Section
+              _buildAudioGeneration(),
+            ],
             
             const SizedBox(height: 32),
 
@@ -77,49 +138,6 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
             _buildSectionHeader('Frequency', Icons.repeat),
             const SizedBox(height: 16),
             _buildFrequencySelector(),
-            const SizedBox(height: 32),
-
-            // Custom Message Section
-            _buildSectionHeader('Custom Message', Icons.message),
-            const SizedBox(height: 16),
-            _buildMessageInput(),
-            const SizedBox(height: 32),
-
-            // Generate Audio Section
-            _buildSectionHeader('Generate Audio', Icons.music_note),
-            const SizedBox(height: 16),
-            
-            // Helpful info section
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE8F4FD),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF4A90E2).withOpacity(0.3)),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    color: const Color(0xFF4A90E2),
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Make sure you have entered a message (minimum 3 characters) before generating audio. The audio will be created using Google Cloud TTS with your selected mood and language.',
-                      style: TextStyle(
-                        color: const Color(0xFF2C3E50),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            
-            _buildAudioGeneration(),
             const SizedBox(height: 32),
 
             // Save Button
@@ -399,195 +417,548 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
   }
 
   Widget _buildAudioGeneration() {
-    return Column(
-      children: [
-        // Generate Audio Button
-        SizedBox(
-          width: double.infinity,
-          height: 56,
-          child: ElevatedButton.icon(
-            onPressed: _canGenerateAudio() ? (_isGeneratingAudio ? null : _generateAudio) : null,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _getAudioButtonColor(),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            icon: _getAudioButtonIcon(),
-            label: Text(
-              _getAudioButtonText(),
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-
-        // Error Message Display
-        if (_errorMessage != null) ...[
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.red[50],
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.red[200]!),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Row(
-              children: [
-                Icon(Icons.error_outline, color: Colors.red[600]),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                        'Audio Generation Failed',
-                        style: TextStyle(
-                          color: Colors.red[700],
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
-                        ),
-                  ),
+                const Icon(
+                  Icons.music_note,
+                  color: Color(0xFF4A90E2),
+                  size: 20,
                 ),
-                IconButton(
-                  icon: Icon(Icons.close, color: Colors.red[600]),
-                  onPressed: () {
-                    setState(() {
-                      _errorMessage = null;
-                    });
-                  },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _errorMessage!,
+                const SizedBox(width: 8),
+                const Text(
+                  'Generate New Audio',
                   style: TextStyle(
-                    color: Colors.red[700],
-                    fontSize: 14,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2C3E50),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Tips: Ensure your message is at least 3 characters long and check your internet connection.',
-                  style: TextStyle(
-                    color: Colors.red[600],
-                    fontSize: 12,
-                    fontStyle: FontStyle.italic,
+                const Spacer(),
+                if (_audioGenerated)
+                  Icon(
+                    Icons.check_circle,
+                    color: Colors.green[600],
+                    size: 20,
                   ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _showTroubleshootingTips,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF4A90E2),
-                      side: const BorderSide(color: Color(0xFF4A90E2)),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                    ),
-                    icon: const Icon(Icons.help_outline, size: 16),
-                    label: const Text('View Troubleshooting Tips'),
-                  ),
-                ),
               ],
             ),
-          ),
-        ],
-
-        // Generated Audio Preview
-        if (_audioGenerated) ...[
-          const SizedBox(height: 20),
-          Card(
-            child: Padding(
+            const SizedBox(height: 16),
+            
+            // Helpful info section
+            Container(
               padding: const EdgeInsets.all(16),
-              child: Column(
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F4FD),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF4A90E2).withOpacity(0.3)),
+              ),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE8F4FD),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          Icons.music_note,
-                          color: Color(0xFF4A90E2),
-                          size: 24,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _generatedAudio?.name ?? 'Generated Audio',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF2C3E50),
-                              ),
-                            ),
-                            Text(
-                              '${_generatedAudio?.mood ?? _selectedMood} mood • ${_generatedAudio?.languageCode ?? _selectedLanguage}',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: Color(0xFF7F8C8D),
-                              ),
-                            ),
-                            if (_generatedAudio?.duration != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                'Duration: ${_generatedAudio!.duration!}s',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF95A5A6),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
+                  Icon(
+                    Icons.info_outline,
+                    color: const Color(0xFF4A90E2),
+                    size: 20,
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _previewAudio,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF4A90E2),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          icon: const Icon(Icons.play_arrow),
-                          label: const Text('Preview'),
-                        ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Make sure you have entered a message (minimum 3 characters) before generating audio. The audio will be created using Google Cloud TTS with your selected mood and language.',
+                      style: TextStyle(
+                        color: const Color(0xFF2C3E50),
+                        fontSize: 13,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _regenerateAudio,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF95A5A6),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Regenerate'),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
-        ],
-      ],
+            const SizedBox(height: 16),
+            
+            // Generate button
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _canGenerateAudio() ? _generateAudio : null,
+                icon: _getAudioButtonIcon(),
+                label: Text(_getAudioButtonText()),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _getAudioButtonColor(),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+            
+            // Error message
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.red[50],
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.red[200]!),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      color: Colors.red[600],
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _errorMessage!,
+                        style: TextStyle(
+                          color: Colors.red[700],
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            
+            // Generated audio preview
+            if (_audioGenerated && _generatedAudio != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.green[50],
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.green[200]!),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.check_circle,
+                          color: Colors.green[600],
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Audio Generated Successfully!',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF2C3E50),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF4A90E2),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Icon(
+                            Icons.music_note,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _generatedAudio!.name ?? 'Generated Audio',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                'Mood: ${_generatedAudio!.mood}',
+                                style: TextStyle(
+                                  color: Colors.grey[600],
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: _previewAudio,
+                          icon: const Icon(Icons.play_arrow),
+                          tooltip: 'Preview',
+                        ),
+                        IconButton(
+                          onPressed: _regenerateAudio,
+                          icon: const Icon(Icons.refresh),
+                          tooltip: 'Regenerate',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            
+            // Troubleshooting button
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: _showTroubleshootingTips,
+                icon: const Icon(Icons.help_outline),
+                label: const Text('Need Help?'),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF4A90E2),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAudioModeToggle() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Choose Audio Source',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF2C3E50),
+              ),
+            ),
+            const SizedBox(height: 12),
+            IntrinsicHeight(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _useExistingAudio = false;
+                          _selectedExistingAudio = null;
+                          _audioGenerated = false;
+                          _generatedAudio = null;
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: !_useExistingAudio 
+                              ? const Color(0xFF4A90E2).withOpacity(0.1)
+                              : Colors.grey[100],
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: !_useExistingAudio 
+                                ? const Color(0xFF4A90E2)
+                                : Colors.grey[300]!,
+                            width: 2,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.music_note,
+                              color: !_useExistingAudio 
+                                  ? const Color(0xFF4A90E2)
+                                  : Colors.grey[600],
+                              size: 24,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Generate New',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: !_useExistingAudio 
+                                    ? const Color(0xFF4A90E2)
+                                    : Colors.grey[600],
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Create custom audio',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: !_useExistingAudio 
+                                    ? const Color(0xFF4A90E2)
+                                    : Colors.grey[600],
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _useExistingAudio = true;
+                          _audioGenerated = false;
+                          _generatedAudio = null;
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _useExistingAudio 
+                              ? const Color(0xFF4A90E2).withOpacity(0.1)
+                              : Colors.grey[100],
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _useExistingAudio 
+                                ? const Color(0xFF4A90E2)
+                                : Colors.grey[300]!,
+                            width: 2,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.library_music,
+                              color: _useExistingAudio 
+                                  ? const Color(0xFF4A90E2)
+                                  : Colors.grey[600],
+                              size: 24,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Use Existing',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: _useExistingAudio 
+                                    ? const Color(0xFF4A90E2)
+                                    : Colors.grey[600],
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Select from library',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: _useExistingAudio 
+                                    ? const Color(0xFF4A90E2)
+                                    : Colors.grey[600],
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExistingAudioSelection() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.library_music,
+                  color: Color(0xFF4A90E2),
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Select Audio from Library',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2C3E50),
+                  ),
+                ),
+                const Spacer(),
+                if (_selectedExistingAudio != null)
+                  Icon(
+                    Icons.check_circle,
+                    color: Colors.green[600],
+                    size: 20,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            
+            if (_selectedExistingAudio != null) ...[
+              // Show random alarm name suggestion
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0F8FF),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF9B59B6).withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF9B59B6),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome,
+                        color: Colors.white,
+                        size: 14,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Suggested Alarm Name',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          Text(
+                            _getRandomAlarmName(),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF9B59B6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              
+              // Show selected audio info
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F4FD),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF4A90E2).withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF4A90E2),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(
+                        Icons.music_note,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _selectedExistingAudio!.name ?? 'Unknown Audio',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                          Text(
+                            'Mood: ${_selectedExistingAudio!.mood}',
+                            style: TextStyle(
+                              color: Colors.grey[600],
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => _previewAudioInDialog(_selectedExistingAudio!),
+                      icon: const Icon(Icons.play_arrow),
+                      tooltip: 'Preview',
+                    ),
+                    IconButton(
+                      onPressed: () {
+                        setState(() {
+                          _selectedExistingAudio = null;
+                        });
+                      },
+                      icon: const Icon(Icons.close),
+                      tooltip: 'Remove',
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              // Show audio selection button
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _selectExistingAudio,
+                  icon: const Icon(Icons.library_music),
+                  label: const Text('Browse Audio Library'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF4A90E2),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Choose from previously generated or pre-installed audio files',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey[600],
+                  fontStyle: FontStyle.italic,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -694,6 +1065,33 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
     }
   }
 
+  Future<void> _previewExistingAudio() async {
+    if (_selectedExistingAudio == null) return;
+
+    try {
+      await _audioPlayer.initialize();
+      await _audioPlayer.previewAudio(_selectedExistingAudio!);
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Playing: ${_selectedExistingAudio!.name ?? 'Selected Audio'}'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to preview audio: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   /// Show troubleshooting tips dialog
   void _showTroubleshootingTips() {
     showDialog(
@@ -773,13 +1171,23 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
   }
 
   bool _canSave() {
-    final messageText = _messageController.text.trim();
-    return messageText.isNotEmpty && 
-           messageText.length >= 3 && 
-           _audioGenerated;
+    // Check if we have either generated audio or selected existing audio
+    if (_useExistingAudio) {
+      // When using existing audio, we need to have selected one
+      return _selectedExistingAudio != null;
+    } else {
+      // When generating new audio, we need to have generated one
+      final messageText = _messageController.text.trim();
+      return messageText.isNotEmpty && 
+             messageText.length >= 3 && 
+             _audioGenerated;
+    }
   }
 
   bool _canGenerateAudio() {
+    // Only allow audio generation when not using existing audio mode
+    if (_useExistingAudio) return false;
+    
     final messageText = _messageController.text.trim();
     return messageText.isNotEmpty && 
            messageText.length >= 3 && 
@@ -816,7 +1224,9 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
   }
 
   String _getAudioButtonText() {
-    if (_isGeneratingAudio) {
+    if (_useExistingAudio) {
+      return 'Select Audio from Library';
+    } else if (_isGeneratingAudio) {
       return 'Generating...';
     } else if (_audioGenerated) {
       return 'Audio Generated';
@@ -828,9 +1238,18 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
   }
 
   void _saveAlarm() async {
-    if (_generatedAudio == null) {
+    AudioFile? audioToUse;
+    String audioName = '';
+    
+    if (_useExistingAudio && _selectedExistingAudio != null) {
+      audioToUse = _selectedExistingAudio;
+      audioName = _selectedExistingAudio!.name ?? 'Selected Audio';
+    } else if (!_useExistingAudio && _generatedAudio != null) {
+      audioToUse = _generatedAudio;
+      audioName = _generatedAudio!.name ?? 'Generated Audio';
+    } else {
       setState(() {
-        _errorMessage = 'Please generate audio before saving the alarm';
+        _errorMessage = 'Please generate or select an audio before saving the alarm';
       });
       return;
     }
@@ -842,11 +1261,11 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
         time: '${_selectedTime.hour.toString().padLeft(2, '0')}:${_selectedTime.minute.toString().padLeft(2, '0')}',
         period: _selectedTime.hour < 12 ? 'AM' : 'PM',
         frequency: _selectedFrequency,
-        audio: _generatedAudio!.localPath, // Use the local path of generated audio
-        audioName: _generatedAudio!.name ?? 'Generated Audio', // Use the generated audio name with fallback
+        audio: audioToUse!.localPath, // Use the local path of the audio
+        audioName: audioName, // Use the appropriate audio name
         isActive: true,
-        message: _messageController.text.trim(),
-        mood: _selectedMood,
+        message: _useExistingAudio ? _getRandomAlarmName() : _messageController.text.trim(),
+        mood: _useExistingAudio ? _selectedExistingAudio!.mood : _selectedMood,
         createdAt: DateTime.now(),
       );
 
@@ -864,16 +1283,29 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Your alarm has been set for ${_selectedTime.format(context)} with the mood "$_selectedMood".',
+                    _useExistingAudio 
+                        ? 'Your alarm has been set for ${_selectedTime.format(context)} using existing audio.'
+                        : 'Your alarm has been set for ${_selectedTime.format(context)} with the mood "$_selectedMood".',
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Audio: ${_generatedAudio!.name ?? 'Generated Audio'}',
+                    'Audio: $audioName',
                     style: const TextStyle(
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF4A90E2),
                     ),
                   ),
+                  if (_useExistingAudio) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Using existing audio from library',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey[600],
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
                 ],
               ),
               actions: [
@@ -893,6 +1325,140 @@ class _CreateAlarmScreenState extends State<CreateAlarmScreen> {
       setState(() {
         _errorMessage = 'Failed to save alarm: $e';
       });
+    }
+  }
+
+  Future<void> _selectExistingAudio() async {
+    try {
+      // Get all available audio files using the audio library service
+      final allAudio = await _audioLibraryService.getAllAvailableAudio();
+      
+      if (allAudio.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No audio files available. Please generate some audio first or check the audio library.'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+        return;
+      }
+
+      // Show audio selection dialog
+      final selectedAudio = await showDialog<AudioFile>(
+        context: context,
+        builder: (BuildContext context) {
+          return AlertDialog(
+            title: const Text('Select Audio'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 400,
+              child: ListView.builder(
+                itemCount: allAudio.length,
+                itemBuilder: (context, index) {
+                  final audio = allAudio[index];
+                  return ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: audio.isGenerated 
+                            ? const Color(0xFF4A90E2) 
+                            : audio.isCustomUpload
+                                ? const Color(0xFF9B59B6)
+                                : const Color(0xFF27AE60),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Icon(
+                        audio.isGenerated 
+                            ? Icons.music_note 
+                            : audio.isCustomUpload
+                                ? Icons.upload_file
+                                : Icons.library_music,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    title: Text(
+                      audio.name ?? 'Unknown Audio',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      audio.isGenerated 
+                          ? 'Generated Audio' 
+                          : audio.isCustomUpload
+                              ? 'Custom Upload'
+                              : 'Pre-installed',
+                      style: TextStyle(
+                        color: Colors.grey[600],
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      onPressed: () => _previewAudioInDialog(audio),
+                      icon: const Icon(Icons.play_arrow),
+                      tooltip: 'Preview',
+                    ),
+                    onTap: () {
+                      Navigator.of(context).pop(audio);
+                    },
+                  );
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+            ],
+          );
+        },
+      );
+
+      if (selectedAudio != null) {
+        setState(() {
+          _selectedExistingAudio = selectedAudio;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to load audio files: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    return '${date.day}/${date.month}/${date.year}';
+  }
+
+  Future<void> _previewAudioInDialog(AudioFile audio) async {
+    try {
+      await _audioPlayer.initialize();
+      await _audioPlayer.previewAudio(audio);
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Playing: ${audio.name ?? 'Audio'}'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to preview audio: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
     }
   }
 } 

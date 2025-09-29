@@ -40,6 +40,7 @@ dependencies:
   
   # TTS and Audio Generation Dependencies
   http: ^1.1.0
+  audioplayers: ^5.0.0
   path_provider: ^2.1.1
   just_audio: ^0.9.36
   flutter_tts: ^3.8.5
@@ -51,6 +52,9 @@ dependencies:
   audio_session: ^0.1.18
   flutter_local_notifications: ^18.0.0
   device_info_plus: ^9.1.2
+  
+  # File Upload Dependencies
+  file_picker: ^8.0.0+1
 
 dev_dependencies:
   flutter_test:
@@ -77,7 +81,10 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/fonts/
+    - assets/tunes/
     - .env
+
+    
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg
 

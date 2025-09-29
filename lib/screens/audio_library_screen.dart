@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'dart:io';
-import '../services/tts_service.dart';
+import '../services/audio_library_service.dart';
 import '../models/audio_file.dart';
 import '../services/audio_player_service.dart';
+import 'emotional_tts_screen.dart';
 
 class AudioLibraryScreen extends StatefulWidget {
   const AudioLibraryScreen({super.key});
@@ -16,7 +17,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
   bool _isLoading = true;
   List<AudioFile> _audioFiles = [];
   final AudioPlayerService _audioPlayer = AudioPlayerService();
-  final TTSService _ttsService = TTSService();
+  final AudioLibraryService _audioLibraryService = AudioLibraryService();
   
   // Audio player state
   bool _isPlaying = false;
@@ -101,7 +102,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
     });
 
     try {
-      final allAudio = await _ttsService.getAllAudioFiles();
+      final allAudio = await _audioLibraryService.getAllAvailableAudio();
       
       // Validate audio files
       final validAudioFiles = <AudioFile>[];
@@ -113,7 +114,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
               final fileSize = await file.length();
               if (fileSize > 0) {
                 validAudioFiles.add(audio);
-                print('Valid audio: ${audio.name} - ${audio.localPath} - ${fileSize} bytes');
+                print('Valid audio: ${audio.name} - ${audio.localPath} - ${fileSize} bytes - Type: ${audio.isGenerated ? "Generated" : "Pre-installed"}');
               } else {
                 print('Invalid audio (0 bytes): ${audio.name} - ${audio.localPath}');
               }
@@ -233,17 +234,23 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
 
     if (confirmed == true) {
       try {
-        await _ttsService.deleteAudioFile(audioFile.id!);
+        await _audioLibraryService.deleteAudio(audioFile.id!);
         _loadAudioFiles(); // Refresh the list
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Audio file deleted successfully')),
+            SnackBar(
+              content: Text('Audio file "${audioFile.name}" deleted successfully'),
+              backgroundColor: Colors.green,
+            ),
           );
         }
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to delete audio: $e')),
+            SnackBar(
+              content: Text('Failed to delete audio file: $e'),
+              backgroundColor: Colors.red,
+            ),
           );
         }
       }
@@ -428,6 +435,17 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
             icon: const Icon(Icons.refresh),
             onPressed: _loadAudioFiles,
             tooltip: 'Refresh',
+          ),
+          // Add TTS navigation icon
+          IconButton(
+            icon: const Icon(Icons.record_voice_over),
+            tooltip: 'Text to Speech',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => EmotionalTtsScreen()),
+              );
+            },
           ),
         ],
       ),
@@ -632,7 +650,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-              // Header with mood indicator
+              // Header with mood indicator and type badge
               Row(
                 children: [
                   Container(
@@ -650,14 +668,40 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    onPressed: () => _deleteAudio(audioFile),
-                    tooltip: 'Delete',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: audioFile.isGenerated 
+                          ? const Color(0xFF4A90E2) 
+                          : audioFile.isCustomUpload
+                              ? const Color(0xFF9B59B6)
+                              : const Color(0xFF27AE60),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      audioFile.isGenerated 
+                          ? 'Generated' 
+                          : audioFile.isCustomUpload
+                              ? 'Custom'
+                              : 'Pre-installed',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 8,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
+                  const Spacer(),
+                  // Only show delete button for generated audio files
+                  if (audioFile.isGenerated)
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      onPressed: () => _deleteAudio(audioFile),
+                      tooltip: 'Delete',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -667,25 +711,35 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-                      color: const Color(0xFFE8F4FD),
+                    decoration: BoxDecoration(
+                      color: audioFile.isGenerated 
+                          ? const Color(0xFFE8F4FD) 
+                          : const Color(0xFFE8F8F5),
                       borderRadius: BorderRadius.circular(8),
-          ),
-                    child: const Icon(
-            Icons.music_note,
-                      color: Color(0xFF4A90E2),
+                    ),
+                    child: Icon(
+                      audioFile.isGenerated 
+                          ? Icons.music_note 
+                          : audioFile.isCustomUpload
+                              ? Icons.upload_file
+                              : Icons.library_music,
+                      color: audioFile.isGenerated 
+                          ? const Color(0xFF4A90E2) 
+                          : audioFile.isCustomUpload
+                              ? const Color(0xFF9B59B6)
+                              : const Color(0xFF27AE60),
                       size: 20,
-          ),
-        ),
+                    ),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       audioFile.name ?? 'Unnamed Audio',
-          style: const TextStyle(
+                      style: const TextStyle(
                         fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF2C3E50),
-          ),
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF2C3E50),
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -694,19 +748,83 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
               ),
               const SizedBox(height: 8),
               
-              // Text preview
-              if (audioFile.text != null) ...[
+              // Text preview (only for generated audio)
+              if (audioFile.isGenerated && audioFile.text != null) ...[
                 Text(
                   audioFile.text!,
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.grey[600],
-              ),
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-            ),
+                ),
                 const SizedBox(height: 8),
               ],
+              
+              // Additional info for pre-installed audio
+              if (!audioFile.isGenerated && !audioFile.isCustomUpload) ...[
+                Text(
+                  'Pre-installed audio file',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey[600],
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              
+              // Additional info for custom uploaded audio
+              if (audioFile.isCustomUpload) ...[
+                Text(
+                  'Custom uploaded audio file',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey[600],
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              
+              // Language and duration info
+              Row(
+                children: [
+                  if (audioFile.languageCode != null) ...[
+                    Icon(
+                      Icons.language,
+                      size: 14,
+                      color: Colors.grey[500],
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      audioFile.languageCode!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey[500],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  if (audioFile.duration != null) ...[
+                    Icon(
+                      Icons.timer,
+                      size: 14,
+                      color: Colors.grey[500],
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${audioFile.duration}s',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey[500],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 8),
               
               // Play button with state
               SizedBox(
@@ -794,4 +912,4 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
         return Colors.grey;
     }
   }
-} 
+}

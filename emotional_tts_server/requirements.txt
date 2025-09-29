@@ -1,0 +1,6 @@
+torch
+bark
+scipy
+flask
+flask-cors
+numpy

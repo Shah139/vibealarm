@@ -12,6 +12,7 @@ class AudioFile {
   final int? duration; // in seconds
   final String? fileSize; // in bytes
   final bool isGenerated; // true for AI-generated, false for pre-installed
+  final bool isCustomUpload; // true for user-uploaded custom audio files
 
   AudioFile({
     this.id,
@@ -27,6 +28,7 @@ class AudioFile {
     this.duration,
     this.fileSize,
     this.isGenerated = true,
+    this.isCustomUpload = false,
   });
 
   Map<String, dynamic> toJson() {
@@ -44,6 +46,7 @@ class AudioFile {
       'duration': duration,
       'fileSize': fileSize,
       'isGenerated': isGenerated ? 1 : 0,
+      'isCustomUpload': isCustomUpload ? 1 : 0,
     };
   }
 
@@ -62,6 +65,7 @@ class AudioFile {
       duration: json['duration'],
       fileSize: json['fileSize'],
       isGenerated: json['isGenerated'] == 1,
+      isCustomUpload: json['isCustomUpload'] == 1,
     );
   }
 
@@ -79,6 +83,7 @@ class AudioFile {
     int? duration,
     String? fileSize,
     bool? isGenerated,
+    bool? isCustomUpload,
   }) {
     return AudioFile(
       id: id ?? this.id,
@@ -94,11 +99,12 @@ class AudioFile {
       duration: duration ?? this.duration,
       fileSize: fileSize ?? this.fileSize,
       isGenerated: isGenerated ?? this.isGenerated,
+      isCustomUpload: isCustomUpload ?? this.isCustomUpload,
     );
   }
 
   @override
   String toString() {
-    return 'AudioFile(id: $id, name: $name, mood: $mood, localPath: $localPath, isGenerated: $isGenerated)';
+    return 'AudioFile(id: $id, name: $name, mood: $mood, localPath: $localPath, isGenerated: $isGenerated, isCustomUpload: $isCustomUpload)';
   }
 } 
