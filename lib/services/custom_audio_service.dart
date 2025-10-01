@@ -50,7 +50,6 @@ class CustomAudioService {
 
       // Create audio file object
       final audioFile = AudioFile(
-        id: 0, // Will be set by database
         name: _generateCustomAudioName(file.name),
         text: 'Custom uploaded audio file',
         mood: 'Custom',
@@ -63,7 +62,7 @@ class CustomAudioService {
         duration: await _getAudioDuration(localPath),
         fileSize: file.size.toString(),
         isGenerated: false,
-        isCustomUpload: true, // New field to distinguish custom uploads
+        isCustomUpload: true,
       );
 
       // Save to database
@@ -73,68 +72,6 @@ class CustomAudioService {
       return savedAudioFile;
     } catch (e) {
       print('Error uploading custom audio: $e');
-      rethrow;
-    }
-  }
-
-  /// Pick multiple audio files
-  Future<List<AudioFile>> uploadMultipleCustomAudio() async {
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: supportedExtensions,
-        allowMultiple: true,
-        withData: false,
-      );
-
-      if (result == null || result.files.isEmpty) {
-        return [];
-      }
-
-      final List<AudioFile> uploadedFiles = [];
-      
-      for (final file in result.files) {
-        try {
-          final filePath = file.path;
-          if (filePath == null) continue;
-
-          // Validate file
-          await _validateAudioFile(filePath, file.size);
-
-          // Copy file to app directory
-          final localPath = await _copyFileToAppDirectory(filePath, file.name);
-
-          // Create audio file object
-          final audioFile = AudioFile(
-            id: 0,
-            name: _generateCustomAudioName(file.name),
-            text: 'Custom uploaded audio file',
-            mood: 'Custom',
-            localPath: localPath,
-            createdAt: DateTime.now(),
-            voiceName: 'User Upload',
-            pitch: 1.0,
-            speed: 1.0,
-            languageCode: 'en-US',
-            duration: await _getAudioDuration(localPath),
-            fileSize: file.size.toString(),
-            isGenerated: false,
-            isCustomUpload: true,
-          );
-
-          // Save to database
-          final audioId = await _dbHelper.insertAudio(audioFile.toJson());
-          final savedAudioFile = audioFile.copyWith(id: audioId);
-          uploadedFiles.add(savedAudioFile);
-        } catch (e) {
-          print('Error uploading file ${file.name}: $e');
-          // Continue with other files
-        }
-      }
-
-      return uploadedFiles;
-    } catch (e) {
-      print('Error uploading multiple custom audio files: $e');
       rethrow;
     }
   }
@@ -165,79 +102,39 @@ class CustomAudioService {
 
     // Try to read file to ensure it's accessible
     try {
-      await file.openRead(0, 1024).first;
+      await file.openRead().first;
     } catch (e) {
-      throw Exception('File is not accessible or corrupted');
+      throw Exception('Failed to read file: $e');
     }
   }
 
-  /// Copy file to app's audio directory
-  Future<String> _copyFileToAppDirectory(String sourcePath, String fileName) async {
-    try {
-      final appDir = await getApplicationDocumentsDirectory();
-      final audioDir = Directory('${appDir.path}/vibealarm_audio');
-      
-      // Create audio directory if it doesn't exist
-      if (!await audioDir.exists()) {
-        await audioDir.create(recursive: true);
-      }
+  /// Copy selected file to app directory
+  Future<String> _copyFileToAppDirectory(String sourcePath, String originalName) async {
+    final appDir = await getApplicationDocumentsDirectory();
+    final audioDir = Directory(path.join(appDir.path, 'vibealarm_audio'));
 
-      // Generate unique filename to avoid conflicts
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final extension = path.extension(fileName);
-      final baseName = path.basenameWithoutExtension(fileName);
-      final uniqueFileName = '${baseName}_$timestamp$extension';
-      
-      final destinationPath = path.join(audioDir.path, uniqueFileName);
-      
-      // Copy file
-      final sourceFile = File(sourcePath);
-      final destinationFile = await sourceFile.copy(destinationPath);
-      
-      return destinationFile.path;
-    } catch (e) {
-      throw Exception('Failed to copy file to app directory: $e');
+    if (!await audioDir.exists()) {
+      await audioDir.create(recursive: true);
     }
-  }
 
-  /// Generate a name for custom audio file
-  String _generateCustomAudioName(String originalFileName) {
-    final baseName = path.basenameWithoutExtension(originalFileName);
-    // Clean the name and limit length
-    final cleanName = baseName
-        .replaceAll(RegExp(r'[^\w\s-]'), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    
-    return cleanName.length > 30 ? '${cleanName.substring(0, 30)}...' : cleanName;
+    // Ensure a unique, safe filename
+    final sanitizedName = originalName.replaceAll(RegExp(r'[^A-Za-z0-9_\.-]'), '_');
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final destFileName = 'custom_${timestamp}_$sanitizedName';
+    final destPath = path.join(audioDir.path, destFileName);
+
+    // Copy the file
+    final sourceFile = File(sourcePath);
+    final destFile = await sourceFile.copy(destPath);
+    return destFile.path;
   }
 
   /// Get audio duration (placeholder - in real implementation, you'd use audio metadata)
   Future<int> _getAudioDuration(String filePath) async {
     try {
-      // This is a placeholder. In a real implementation, you'd use:
-      // - just_audio package to get duration
-      // - audio metadata libraries
-      // - FFmpeg for more accurate duration
-      
-      // For now, return a default duration
-      return 30; // 30 seconds default
+      return 30; // Placeholder
     } catch (e) {
       return 30; // Fallback duration
-    }
-  }
-
-  /// Get custom uploaded audio files
-  Future<List<AudioFile>> getCustomUploadedAudio() async {
-    try {
-      final allAudio = await _dbHelper.getAllAudio();
-      return allAudio
-          .where((audio) => audio['isCustomUpload'] == 1)
-          .map((audio) => AudioFile.fromJson(audio))
-          .toList();
-    } catch (e) {
-      print('Error getting custom uploaded audio: $e');
-      return [];
     }
   }
 
@@ -271,26 +168,16 @@ class CustomAudioService {
     }
   }
 
-  /// Get upload statistics
-  Future<Map<String, dynamic>> getUploadStats() async {
-    try {
-      final customAudio = await getCustomUploadedAudio();
-      final totalSize = customAudio.fold<int>(0, (sum, audio) {
-        return sum + (int.tryParse(audio.fileSize ?? '0') ?? 0);
-      });
-
-      return {
-        'totalFiles': customAudio.length,
-        'totalSize': totalSize,
-        'formattedSize': _formatFileSize(totalSize),
-        'supportedFormats': supportedExtensions,
-        'maxFileSize': maxFileSize,
-        'formattedMaxSize': _formatFileSize(maxFileSize),
-      };
-    } catch (e) {
-      print('Error getting upload stats: $e');
-      return {};
-    }
+  /// Generate a name for custom audio file
+  String _generateCustomAudioName(String originalFileName) {
+    final baseName = path.basenameWithoutExtension(originalFileName);
+    // Clean the name and limit length
+    final cleanName = baseName
+        .replaceAll(RegExp(r'[^\w\s-]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    
+    return cleanName.length > 30 ? '${cleanName.substring(0, 30)}...' : cleanName;
   }
 
   /// Format file size in human-readable format

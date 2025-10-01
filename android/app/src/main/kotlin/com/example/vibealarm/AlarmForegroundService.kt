@@ -41,8 +41,8 @@ class AlarmForegroundService : Service() {
         val notification = createNotification()
         startForeground(NOTIFICATION_ID, notification)
         
-        // Return START_STICKY to restart service if killed
-        return START_STICKY
+        // Return START_NOT_STICKY so service won't be recreated unless explicitly started
+        return START_NOT_STICKY
     }
     
     override fun onBind(intent: Intent?): IBinder? = null
@@ -50,6 +50,10 @@ class AlarmForegroundService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         Log.d(TAG, "AlarmForegroundService destroyed")
+        // Ensure foreground notification is removed
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(true)
+        }
     }
     
     private fun createNotificationChannel() {
@@ -86,8 +90,8 @@ class AlarmForegroundService : Service() {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setOngoing(true)
-            .setAutoCancel(false)
+            .setOngoing(false)
+            .setAutoCancel(true)
             .build()
     }
 } 

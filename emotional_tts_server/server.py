@@ -5,20 +5,20 @@ from flask_cors import CORS
 import tempfile
 import os
 
-# Fix PyTorch compatibility
-torch.serialization.add_safe_globals([
-    np.core.multiarray.scalar,
-    np.ndarray,
-    np.dtype,
-    np.float32,
-    np.int64,
-    np.bool_
-])
+# CRITICAL: Patch torch.load BEFORE importing bark
+original_torch_load = torch.load
+
+def patched_torch_load(f, map_location=None, pickle_module=None, **kwargs):
+    """Force weights_only=False for all torch.load calls"""
+    kwargs['weights_only'] = False
+    return original_torch_load(f, map_location=map_location, pickle_module=pickle_module, **kwargs)
+
+# Replace torch.load globally
+torch.load = patched_torch_load
 
 app = Flask(__name__)
 CORS(app)
 
-# Global variables
 models_loaded = False
 
 def load_models():
@@ -34,11 +34,7 @@ def load_models():
 def home():
     return jsonify({
         "status": "online",
-        "service": "Emotional TTS Server",
-        "endpoints": {
-            "health": "/health",
-            "generate": "/generate (POST)"
-        }
+        "service": "Emotional TTS Server"
     })
 
 @app.route('/health', methods=['GET'])
@@ -61,7 +57,6 @@ def generate_emotional_speech():
         if not text:
             return jsonify({"error": "No text provided"}), 400
         
-        # Voice presets
         voices = {
             "male_1": "v2/en_speaker_6",
             "male_2": "v2/en_speaker_9", 
@@ -70,27 +65,27 @@ def generate_emotional_speech():
             "female_3": "v2/en_speaker_2"
         }
         
-        # Apply emotion
         if emotion and emotion != 'neutral':
             formatted_text = f"[{emotion}] {text}"
         else:
             formatted_text = text
         
-        # Generate audio
+        print(f"Generating: {formatted_text}")
+        
         voice_preset = voices.get(voice, voices["female_1"])
         audio_array = generate_audio(formatted_text, history_prompt=voice_preset)
         
-        # Save to temporary file
         with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp_file:
             write_wav(tmp_file.name, SAMPLE_RATE, audio_array)
             return send_file(tmp_file.name, mimetype='audio/wav')
             
     except Exception as e:
         print(f"Error: {str(e)}")
+        import traceback
+        traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
 if __name__ == '__main__':
-    # Railway provides PORT environment variable
     port = int(os.environ.get('PORT', 8000))
     print(f"Starting Emotional TTS Server on port {port}...")
     app.run(host='0.0.0.0', port=port, debug=False)

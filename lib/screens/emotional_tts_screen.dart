@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/emotional_tts_service.dart';
+import '../models/audio_file.dart';
 
 class EmotionalTtsScreen extends StatefulWidget {
   @override
@@ -31,13 +32,29 @@ class _EmotionalTtsScreenState extends State<EmotionalTtsScreen> {
     
     setState(() => _isGenerating = true);
     
-    await _ttsService.generateAndPlay(
+    final AudioFile? saved = await _ttsService.generateAndPlay(
       text: _textController.text,
       emotion: _selectedEmotion,
       voice: _selectedVoice,
     );
-    
-    setState(() => _isGenerating = false);
+    if (mounted) {
+      setState(() => _isGenerating = false);
+      if (saved != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Saved to library: ${saved.name ?? 'Emotional TTS'}'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to generate speech'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
   
   @override

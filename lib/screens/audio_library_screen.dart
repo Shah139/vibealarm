@@ -4,6 +4,7 @@ import '../services/audio_library_service.dart';
 import '../models/audio_file.dart';
 import '../services/audio_player_service.dart';
 import 'emotional_tts_screen.dart';
+import '../services/custom_audio_service.dart';
 
 class AudioLibraryScreen extends StatefulWidget {
   const AudioLibraryScreen({super.key});
@@ -432,9 +433,34 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadAudioFiles,
-            tooltip: 'Refresh',
+            icon: const Icon(Icons.upload_file),
+            onPressed: () async {
+              try {
+                final service = CustomAudioService();
+                final uploaded = await service.uploadCustomAudio();
+                if (uploaded != null) {
+                  await _loadAudioFiles();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Uploaded: ${uploaded.name ?? 'Custom Audio'}'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  }
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Upload failed: $e'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              }
+            },
+            tooltip: 'Upload from Files',
           ),
           // Add TTS navigation icon
           IconButton(

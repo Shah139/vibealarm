@@ -25,9 +25,6 @@ class MainActivity : FlutterActivity() {
         
         nativeAlarmService = NativeAlarmService(this)
         
-        // Start foreground service to keep alarm system alive
-        AlarmForegroundService.startService(this)
-        
         // Check for alarm intent when app starts
         intent?.let { handleAlarmIntent(it) }
         
@@ -53,6 +50,10 @@ class MainActivity : FlutterActivity() {
                     val alarmId = call.argument<String>("alarmId")
                     if (alarmId != null) {
                         val success = nativeAlarmService.cancelAlarm(alarmId)
+                        // Optionally stop foreground service if no alarms left
+                        try {
+                            AlarmForegroundService.stopService(this)
+                        } catch (_: Exception) {}
                         result.success(success)
                     } else {
                         result.error("INVALID_ARGUMENTS", "Missing alarmId", null)
@@ -60,6 +61,8 @@ class MainActivity : FlutterActivity() {
                 }
                 "cancelAllAlarms" -> {
                     val success = nativeAlarmService.cancelAllAlarms()
+                    // Stop foreground service when all alarms are canceled
+                    AlarmForegroundService.stopService(this)
                     result.success(success)
                 }
                 "isAlarmScheduled" -> {

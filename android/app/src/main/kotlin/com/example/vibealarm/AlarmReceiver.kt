@@ -81,6 +81,13 @@ class AlarmReceiver : BroadcastReceiver() {
                 // Cancel notification
                 val notificationManager = NotificationManagerCompat.from(context)
                 notificationManager.cancel(NOTIFICATION_ID)
+
+                // Stop foreground service if no alarms remain
+                try {
+                    val serviceIntent = Intent(context, AlarmForegroundService::class.java)
+                    context.stopService(serviceIntent)
+                } catch (_: Exception) {}
+
             }
         }
     }
